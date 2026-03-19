@@ -21,7 +21,7 @@ html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text);fon
 .logo-text{font-family:'Syne',sans-serif;font-size:14px;font-weight:800;color:var(--cyan)}
 .logo-sub{color:var(--sub);font-size:9px;letter-spacing:.1em}
 .main{flex:1;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:12px 13px 6px}
-.nav{display:flex;background:var(--surface);border-top:1px solid var(--border);flex-shrink:0;padding-bottom:var(--safe-b)}
+.nav{display:flex;background:var(--surface);border-top:1px solid var(--border);flex-shrink:0;padding-bottom:var(--safe-b);position:relative;z-index:400}
 .nav-btn{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:9px 2px;gap:2px;border:none;background:none;cursor:pointer;color:var(--sub);font-family:inherit;font-size:7.5px;letter-spacing:.08em;text-transform:uppercase;position:relative;transition:color .15s}
 .nav-btn.active{color:var(--cyan)}
 .nav-btn.active::before{content:'';position:absolute;top:0;left:15%;right:15%;height:2px;background:var(--cyan);box-shadow:0 0 6px var(--cyan)}
@@ -83,9 +83,9 @@ textarea{resize:none}
 .bq::-webkit-scrollbar{display:none}
 .bqb{padding:4px 9px;border-radius:12px;font-size:9px;background:var(--card);border:1px solid var(--border);color:var(--sub);cursor:pointer;white-space:nowrap;flex-shrink:0;font-family:inherit}
 .bqb:active{background:var(--muted)}
-.sov{position:fixed;inset:0;background:#00000075;z-index:200;display:none}
+.sov{position:fixed;top:0;left:0;right:0;bottom:calc(60px + var(--safe-b));background:#00000075;z-index:200;display:none}
 .sov.open{display:block}
-.sht{position:fixed;bottom:0;left:0;right:0;background:var(--surface);border-radius:15px 15px 0 0;z-index:201;padding-bottom:var(--safe-b);transform:translateY(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);max-height:92dvh;overflow-y:auto}
+.sht{position:fixed;bottom:calc(60px + var(--safe-b));left:0;right:0;background:var(--surface);border-radius:14px 14px 0 0;z-index:201;padding-bottom:14px;transform:translateY(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);max-height:calc(92dvh - 60px);overflow-y:auto}
 .sht.open{transform:translateY(0)}
 .shh{width:32px;height:3px;background:var(--muted);border-radius:2px;margin:9px auto 0}
 .shd{padding:14px 14px 11px;border-bottom:1px solid var(--border)}
@@ -161,8 +161,8 @@ textarea{resize:none}
 <!-- Floating Buddy Button -->
 <button id="bfab" class="bfab bfab-pulse" onclick="toggleB()" aria-label="Open Buddy AI">🧮</button>
 
-<div id="drawer-overlay" onclick="closeDrawer()" style="position:fixed;inset:0;background:#00000075;z-index:150;display:none;opacity:0;transition:opacity .25s"></div>
-<div id="app-drawer" style="position:fixed;bottom:0;left:0;right:0;background:var(--surface);border-radius:18px 18px 0 0;z-index:151;transform:translateY(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);padding-bottom:calc(var(--safe-b) + 8px);border-top:1px solid var(--border)">
+<div id="drawer-overlay" onclick="closeDrawer()" style="position:fixed;top:0;left:0;right:0;bottom:calc(60px + var(--safe-b));background:#00000075;z-index:150;display:none;opacity:0;transition:opacity .25s"></div>
+<div id="app-drawer" style="position:fixed;bottom:calc(60px + var(--safe-b));left:0;right:0;background:var(--surface);border-radius:14px 14px 0 0;z-index:151;transform:translateY(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);padding-bottom:14px;border-top:1px solid var(--border)">
   <div style="width:32px;height:3px;background:var(--muted);border-radius:2px;margin:10px auto 14px"></div>
   <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;padding:0 14px 14px">
     <button class="drawer-tile" onclick="openS();closeDrawer()">
@@ -726,8 +726,8 @@ if(typeof Chart!=='undefined'){init();}else{window.addEventListener('load',init)
 
 
 <!-- Import Sheet -->
-<div id="import-overlay" onclick="closeImportSheet()" style="position:fixed;inset:0;background:#00000075;z-index:200;display:none;opacity:0;transition:opacity .25s"></div>
-<div id="import-sheet" style="position:fixed;bottom:0;left:0;right:0;background:var(--surface);border-radius:18px 18px 0 0;z-index:201;transform:translateY(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);max-height:88dvh;display:flex;flex-direction:column;border-top:1px solid var(--border)">
+<div id="import-overlay" onclick="closeImportSheet()" style="position:fixed;top:0;left:0;right:0;bottom:calc(60px + var(--safe-b));background:#00000075;z-index:200;display:none;opacity:0;transition:opacity .25s"></div>
+<div id="import-sheet" style="position:fixed;bottom:calc(60px + var(--safe-b));left:0;right:0;background:var(--surface);border-radius:14px 14px 0 0;z-index:201;transform:translateY(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);max-height:calc(88dvh - 60px);display:flex;flex-direction:column;border-top:1px solid var(--border)">
   <div style="width:32px;height:3px;background:var(--muted);border-radius:2px;margin:10px auto 0;flex-shrink:0"></div>
   <div style="padding:12px 14px 8px;border-bottom:1px solid var(--border);flex-shrink:0;display:flex;align-items:center;justify-content:space-between">
     <div style="font-family:'Syne',sans-serif;font-size:16px;font-weight:800">Import CSV</div>
@@ -736,8 +736,8 @@ if(typeof Chart!=='undefined'){init();}else{window.addEventListener('load',init)
   <div id="import-sheet-body" style="overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1;padding:12px 14px;padding-bottom:calc(var(--safe-b) + 20px)"></div>
 </div>
 <!-- Settings Sheet -->
-<div id="settings-overlay" onclick="closeSettings()" style="position:fixed;inset:0;background:#00000075;z-index:200;display:none;opacity:0;transition:opacity .25s"></div>
-<div id="settings-sheet" style="position:fixed;bottom:0;left:0;right:0;background:var(--surface);border-radius:18px 18px 0 0;z-index:201;transform:translateY(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);max-height:88dvh;display:flex;flex-direction:column;border-top:1px solid var(--border)">
+<div id="settings-overlay" onclick="closeSettings()" style="position:fixed;top:0;left:0;right:0;bottom:calc(60px + var(--safe-b));background:#00000075;z-index:200;display:none;opacity:0;transition:opacity .25s"></div>
+<div id="settings-sheet" style="position:fixed;bottom:calc(60px + var(--safe-b));left:0;right:0;background:var(--surface);border-radius:14px 14px 0 0;z-index:201;transform:translateY(100%);transition:transform .3s cubic-bezier(.4,0,.2,1);max-height:calc(88dvh - 60px);display:flex;flex-direction:column;border-top:1px solid var(--border)">
   <div style="width:32px;height:3px;background:var(--muted);border-radius:2px;margin:10px auto 0;flex-shrink:0"></div>
   <div style="padding:12px 14px 8px;border-bottom:1px solid var(--border);flex-shrink:0;display:flex;align-items:center;justify-content:space-between">
     <div style="font-family:'Syne',sans-serif;font-size:16px;font-weight:800">Settings</div>
