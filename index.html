@@ -142,6 +142,7 @@ textarea{resize:none}
       <option value="2026-03">Mar 26</option><option value="2026-02">Feb 26</option>
       <option value="2026-01">Jan 26</option><option value="2025-12">Dec 25</option>
     </select>
+    <div id="auth-badge" style="margin-left:6px"></div>
     <div onclick="showV('dashboard')" style="text-align:right;cursor:pointer;margin-left:8px">
       <div id="hnet" style="font-size:15px;font-weight:700;color:var(--cyan)">$0</div>
       <div style="font-size:8px;color:var(--sub);letter-spacing:.1em">NET</div>
@@ -587,12 +588,31 @@ function rSettings(el){
     <div class="card"><div class="sl">Profile</div>
       <div class="fr"><label class="fl">Your name</label><input value="${S.settings.name||''}" onchange="S.settings.name=this.value;saveS()"/></div>
     </div>
-    <div class="card gp"><div class="sl">AI Buddy — Anthropic API</div>
+    <div class="card gp"><div class="sl">AI Buddy — ${API.isAuthed() && WORKER_URL ? (API.getTier()==='free'?'free tier · groq':'paid · claude') : 'API'}</div>
+      ${API.isAuthed() && WORKER_URL ? `
+      <div style="font-size:11px;color:var(--sub);line-height:1.65;margin-bottom:10px">
+        ${API.getTier()==='free'
+          ? `free tier uses <strong style="color:var(--text)">Groq</strong> (llama-3.3-70b). add your <a href="https://console.groq.com" target="_blank" style="color:var(--cyan)">Groq API key</a> to enable Buddy, or <span style="color:var(--orange);cursor:pointer" onclick="window.open('https://whop.com/accountantability')">upgrade</span> for serverless Claude.`
+          : `<strong style="color:var(--cyan)">✦ ${API.getTier()}</strong> — Buddy uses Claude via the server. no key needed. longer prompts automatically use claude-sonnet-4-5.`
+        }
+      </div>
+      ${API.getTier()==='free' ? `<div class="fr"><label class="fl">Groq API Key</label><input type="password" id="sgroq" placeholder="gsk_..." value="${S.settings.groqKey||''}" onchange="S.settings.groqKey=this.value;saveS()"/></div>` : ''}
+      ` : `
       <div style="font-size:11px;color:var(--sub);line-height:1.65;margin-bottom:10px">🔐 stored on <strong style="color:var(--text)">this device only</strong>. never leaves your browser except to api.anthropic.com.<br>uses <strong style="color:var(--cyan)">claude-haiku-4-5</strong> — ~$0.001/chat. set a spend cap at console.anthropic.com. you're welcome.</div>
-      <div class="fr"><label class="fl">API Key</label><input type="password" id="skey" placeholder="sk-ant-..." value="${S.settings.apiKey||''}" onchange="S.settings.apiKey=this.value;saveS();showV('settings')"/></div>
-      ${hk?`<div style="font-size:10px;color:var(--green);margin-bottom:8px">✓ ${S.settings.apiKey.slice(0,14)}… saved</div>`:'<div style="font-size:10px;color:var(--sub);margin-bottom:8px">No key — buddy disabled</div>'}
+      <div class="fr"><label class="fl">Anthropic API Key (legacy BYO)</label><input type="password" id="skey" placeholder="sk-ant-..." value="${S.settings.apiKey||''}" onchange="S.settings.apiKey=this.value;saveS();showV('settings')"/></div>
+      ${hk?`<div style="font-size:10px;color:var(--green);margin-bottom:8px">✓ ${S.settings.apiKey.slice(0,14)}… saved</div>`:'<div style="font-size:10px;color:var(--sub);margin-bottom:8px">no key — buddy disabled</div>'}
       <button class="btn btn-p" onclick="testK()">Test Connection</button>
+      `}
     </div>
+    ${API.isAuthed() && API.getTier()!=='free' && WORKER_URL ? `
+    <div class="card gc"><div class="sl">Open Banking</div>
+      <div style="font-size:11px;color:var(--sub);line-height:1.65;margin-bottom:10px">connect your bank via Australia's CDR open banking. transactions sync automatically. powered by <strong style="color:var(--text)">Basiq</strong>.</div>
+      <div style="display:flex;flex-direction:column;gap:7px">
+        <button class="btn btn-p" onclick="API.connectBank()">🏦 Connect Bank Account</button>
+        <button class="btn btn-g" onclick="API.syncBank()">↓ Pull Last 90 Days</button>
+      </div>
+    </div>
+    ` : ''}
     <div class="card"><div class="sl">Data</div>
       <div style="display:flex;flex-direction:column;gap:7px">
         <button class="btn btn-g" onclick="expD()">↓ Export JSON backup</button>
@@ -617,6 +637,172 @@ function cycleScope(){const i=SCOPES.indexOf(bScope);bScope=SCOPES[(i+1)%SCOPES.
 function toggleB(){bOpen=!bOpen;document.getElementById('bpanel').classList.toggle('open',bOpen);const fab=document.getElementById('bfab');fab.classList.toggle('open',bOpen);fab.classList.toggle('bfab-pulse',!bOpen);fab.textContent=bOpen?'×':'🧮';if(bOpen)setTimeout(()=>document.getElementById('binp')?.focus(),350);}
 function bkey(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendB();}}
 function qp(t){document.getElementById('binp').value=t;sendB();}
+// ─────────────────────────────────────────────────────────────────────────────
+// WORKER API LAYER
+// Set WORKER_URL once your Cloudflare Worker is deployed.
+// Leave empty to run fully offline (localStorage only, BYO key mode).
+// ─────────────────────────────────────────────────────────────────────────────
+const WORKER_URL = ''; // e.g. 'https://accountantability-worker.your-subdomain.workers.dev'
+
+const API = {
+  // Core fetch wrapper — attaches auth header, handles 401
+  async fetch(path, opts = {}) {
+    if (!WORKER_URL) return null;
+    const token = localStorage.getItem('aa_token');
+    const res = await fetch(WORKER_URL + path, {
+      ...opts,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+        ...(opts.headers || {}),
+      },
+    });
+    if (res.status === 401) { API.clearSession(); return null; }
+    return res;
+  },
+
+  // Auth state
+  getToken()  { return localStorage.getItem('aa_token'); },
+  getTier()   { return localStorage.getItem('aa_tier') || 'free'; },
+  getName()   { return localStorage.getItem('aa_name') || S.settings.name || 'Benji'; },
+  isAuthed()  { return !!localStorage.getItem('aa_token'); },
+
+  setSession(token, tier, name) {
+    localStorage.setItem('aa_token', token);
+    localStorage.setItem('aa_tier', tier);
+    if (name) localStorage.setItem('aa_name', name);
+  },
+
+  clearSession() {
+    ['aa_token','aa_tier','aa_name'].forEach(k => localStorage.removeItem(k));
+    toast('Session expired — sign in again');
+    showAuthBadge();
+  },
+
+  // Whop OAuth login — opens popup, waits for token postMessage
+  async loginWithWhop() {
+    return new Promise((resolve) => {
+      const popup = window.open(
+        `https://whop.com/oauth?client_id=YOUR_WHOP_CLIENT_ID&redirect_uri=${encodeURIComponent(window.location.origin + '/auth/callback')}`,
+        'whop_auth', 'width=480,height=640,popup=1'
+      );
+      const handler = async (e) => {
+        if (e.data?.type !== 'whop_token') return;
+        window.removeEventListener('message', handler);
+        popup?.close();
+        const res = await API.fetch('/auth/whop', {
+          method: 'POST',
+          body: JSON.stringify({ token: e.data.token }),
+        });
+        if (res?.ok) {
+          const d = await res.json();
+          API.setSession(d.token, d.tier, d.email.split('@')[0]);
+          showAuthBadge();
+          toast(`signed in · ${d.tier} tier`);
+          resolve(d);
+        } else {
+          toast('sign in failed');
+          resolve(null);
+        }
+      };
+      window.addEventListener('message', handler);
+    });
+  },
+
+  // Sync all user data down from worker → localStorage (on login / refresh)
+  async syncDown() {
+    if (!API.isAuthed() || !WORKER_URL) return;
+    try {
+      const [txnRes, goalRes, budgetRes] = await Promise.all([
+        API.fetch('/transactions'),
+        API.fetch('/goals'),
+        API.fetch('/budgets'),
+      ]);
+      if (txnRes?.ok)  { const d = await txnRes.json();  if (d.data?.length) { S.transactions = d.data; saveS(); } }
+      if (goalRes?.ok) { const d = await goalRes.json(); if (d.data?.length) { S.goals = d.data.map(g => ({...g, mt: g.monthlyContribution})); saveS(); } }
+    } catch(e) { console.warn('sync down failed', e); }
+  },
+
+  // Push a single transaction to worker (fire-and-forget, localStorage is source of truth for now)
+  async pushTransaction(txn) {
+    if (!API.isAuthed() || !WORKER_URL) return;
+    API.fetch('/transactions', { method: 'POST', body: JSON.stringify(txn) }).catch(() => {});
+  },
+
+  // Push bulk transactions (after CSV import)
+  async pushBulkTransactions(txns) {
+    if (!API.isAuthed() || !WORKER_URL) return;
+    const res = await API.fetch('/transactions/bulk', {
+      method: 'POST',
+      body: JSON.stringify({ transactions: txns }),
+    });
+    return res?.ok ? await res.json() : null;
+  },
+
+  // Open banking — paid only
+  async connectBank() {
+    if (API.getTier() === 'free') {
+      toast('open banking requires a subscription');
+      return;
+    }
+    const res = await API.fetch('/banking/connect', { method: 'POST' });
+    if (!res?.ok) { toast('could not start bank connection'); return; }
+    const { authUrl } = await res.json();
+    window.open(authUrl, 'basiq_auth', 'width=480,height=700,popup=1');
+    toast('bank auth opened — complete in the popup');
+  },
+
+  // Trigger a transaction sync from connected bank
+  async syncBank(fromDate, toDate) {
+    if (API.getTier() === 'free') { toast('open banking requires a subscription'); return; }
+    toast('syncing bank transactions…');
+    const res = await API.fetch('/banking/sync', {
+      method: 'POST',
+      body: JSON.stringify({ fromDate, toDate }),
+    });
+    if (!res?.ok) { toast('sync failed'); return; }
+    const d = await res.json();
+    toast(`synced · ${d.imported} new transactions`);
+    if (d.imported > 0) await API.syncDown();
+    showV(CV);
+  },
+};
+
+// ── Auth badge in header ──────────────────────────────────────────────────────
+function showAuthBadge() {
+  const el = document.getElementById('auth-badge');
+  if (!el) return;
+  if (API.isAuthed()) {
+    const tier = API.getTier();
+    const label = tier === 'free' ? 'free' : `✦ ${tier}`;
+    const color = tier === 'free' ? 'var(--sub)' : 'var(--cyan)';
+    el.innerHTML = `<span onclick="showAuthMenu()" style="font-size:9px;padding:3px 8px;border-radius:10px;cursor:pointer;border:1px solid ${color};color:${color};background:var(--card)">${label}</span>`;
+  } else if (WORKER_URL) {
+    el.innerHTML = `<span onclick="API.loginWithWhop()" style="font-size:9px;padding:3px 8px;border-radius:10px;cursor:pointer;border:1px solid var(--orange);color:var(--orange);background:var(--card)">sign in</span>`;
+  }
+}
+
+function showAuthMenu() {
+  const tier = API.getTier();
+  const items = [
+    tier === 'free' ? `<div style="padding:10px 14px;font-size:11px;color:var(--sub)">free tier · <span style="color:var(--orange);cursor:pointer" onclick="window.open('https://whop.com/accountantability')">upgrade ↗</span></div>` : `<div style="padding:10px 14px;font-size:11px;color:var(--cyan)">✦ ${tier} subscription</div>`,
+    tier !== 'free' ? `<div class="drawer-tile" style="margin:0 10px 6px" onclick="API.connectBank()"><span style="font-size:16px">🏦</span><span>Connect Bank</span></div>` : '',
+    `<div class="drawer-tile drawer-tile-red" style="margin:0 10px 10px" onclick="API.clearSession();closeAuthMenu()"><span style="font-size:16px">↩</span><span>Sign Out</span></div>`,
+  ].join('');
+  // Reuse drawer for simplicity
+  document.getElementById('app-drawer').querySelector('div:last-of-type').insertAdjacentHTML('afterend',
+    `<div id="auth-menu-extra">${items}</div>`
+  );
+}
+function closeAuthMenu() {
+  document.getElementById('auth-menu-extra')?.remove();
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BUDDY — tier-aware AI
+// free  → BYO Groq key (direct from browser, or via worker proxy)
+// paid  → worker proxies to Anthropic (server-side key, no key needed)
+// ─────────────────────────────────────────────────────────────────────────────
 function bCtx(){
   let txns=S.transactions;
   if(bScope==='month')txns=getMT();
@@ -626,27 +812,65 @@ function bCtx(){
   const inc=sumI(txns),exp=sumE(txns),net=inc-exp,sr=inc>0?((net/inc)*100).toFixed(1):'0';
   const cb=CATS.map(c=>{const sp=Math.abs(txns.filter(t=>t.category===c.name).reduce((a,t)=>a+t.amount,0));return sp>0?`  ${c.name}: $${sp.toFixed(0)} / $${c.limit} limit`:null;}).filter(Boolean).join('\n');
   const sb=SRCS.map(s=>{const a=txns.filter(t=>t.source===s).reduce((a,t)=>a+t.amount,0);return a>0?`  ${s}: $${a.toFixed(0)}`:null;}).filter(Boolean).join('\n');
-  const gs=S.goals.map(g=>`  ${g.name}: $${g.saved}/$${g.target} (${((g.saved/g.target)*100).toFixed(0)}%) $${g.mt}/mo`).join('\n');
+  const gs=S.goals.map(g=>`  ${g.name}: $${g.saved}/$${g.target} (${((g.saved/g.target)*100).toFixed(0)}%) $${g.mt||g.monthlyContribution||0}/mo`).join('\n');
   const rec=detRecur(S.transactions).map(r=>`  ${r.desc}: ~$${r.avg.toFixed(0)}/mo`).join('\n');
   const iJ=S.transactions.filter(t=>(t.tags||'').includes('ijneb'));
   const iJi=sumI(iJ),iJe=sumE(iJ);
   const ai=sumI(getMT())*12,tx=calcTax(ai);
   const rt=[...txns].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,15).map(t=>`  ${t.date} ${t.type==='income'?'+':'-'}$${Math.abs(t.amount).toFixed(2)} ${t.desc} [${t.category||t.source}]`).join('\n');
-  return`USER:${S.settings.name||'Benji'} SCOPE:${bScope} CONSERVATIVE:${S.settings.cm} AUD Melbourne AU\n\nSUMMARY\nIncome:$${inc.toFixed(2)} Expenses:$${exp.toFixed(2)} Net:$${net.toFixed(2)} Savings:${sr}%\n\nCATEGORY SPEND\n${cb||'none'}\n\nINCOME SOURCES\n${sb||'none'}\n\nIJNEB STUDIOS P&L\nIncome:$${iJi.toFixed(2)} Expenses:$${iJe.toFixed(2)} Net:$${(iJi-iJe).toFixed(2)}\n\nGOALS\n${gs}\n\nRECURRING\n${rec||'none'}\n\nATO TAX (annualised $${fmt(ai)}/yr)\nTax:$${tx.tax.toFixed(0)} Medicare:$${tx.med.toFixed(0)} Total:$${tx.total.toFixed(0)} Eff:${tx.eff.toFixed(1)}%\n\nRECENT TRANSACTIONS\n${rt}`;
+  return`USER:${API.getName()} SCOPE:${bScope} TIER:${API.getTier()} CONSERVATIVE:${S.settings.cm} AUD Melbourne AU\n\nSUMMARY\nIncome:$${inc.toFixed(2)} Expenses:$${exp.toFixed(2)} Net:$${net.toFixed(2)} Savings:${sr}%\n\nCATEGORY SPEND\n${cb||'none'}\n\nINCOME SOURCES\n${sb||'none'}\n\nIJNEB STUDIOS P&L\nIncome:$${iJi.toFixed(2)} Expenses:$${iJe.toFixed(2)} Net:$${(iJi-iJe).toFixed(2)}\n\nGOALS\n${gs}\n\nRECURRING\n${rec||'none'}\n\nATO TAX (annualised $${fmt(ai)}/yr)\nTax:$${tx.tax.toFixed(0)} Medicare:$${tx.med.toFixed(0)} Total:$${tx.total.toFixed(0)} Eff:${tx.eff.toFixed(1)}%\n\nRECENT TRANSACTIONS\n${rt}`;
 }
+
 async function sendB(){
   const inp=document.getElementById('binp'),txt=inp.value.trim();if(!txt)return;
-  if(!S.settings.apiKey){appendB('buddy','⚠️ No API key. Go to More → Settings.');return;}
   inp.value='';inp.style.height='auto';
   bMsgs.push({role:'user',content:txt});rBMsgs();
   const lid='l'+Date.now();appendB('buddy','<span class="pls">thinking…</span>',lid);
-  const sys=`You are Buddy — a financial AI built into ijneb.dev. You work for ${S.settings.name||'Benji'}.\nVoice: data-first, direct, dry wit. You cite actual numbers. You don't soften bad news. You don't do corporate speak. You are occasionally sarcastic but always useful. Mobile screen — tight formatting. Bold key numbers. Max 200 words.\nContext on ${S.settings.name||'Benji'}: Product Owner at Phriendly Phishing/CyberCX, Melbourne. Runs ijneb studios (music production). Co-hosts Bytes with Bec & Benji. Building Knife Fight card game. Pathologically curious. Unreasonable number of side projects.\nWhen something is bad: say so directly. When something is good: acknowledge it briefly, move on. When asked for a forecast: use the actual data. "Sleep is optional. Curiosity is not." — that's the energy.\n\nDATA:\n${bCtx()}`;
-  try{
-    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json','x-api-key':S.settings.apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-haiku-4-5-20251001',max_tokens:500,system:sys,messages:bMsgs.slice(-10)})});
-    const d=await r.json();if(d.error)throw new Error(d.error.message);
-    const rep=d.content[0].text;bMsgs.push({role:'assistant',content:rep});
+  const tier = API.getTier();
+
+  try {
+    let rep = '';
+
+    // ── Path 1: Worker proxy (authed users) ─────────────────────────────────
+    if (API.isAuthed() && WORKER_URL) {
+      const res = await API.fetch('/ai/chat', {
+        method: 'POST',
+        body: JSON.stringify({
+          messages:  bMsgs.slice(-10),
+          context:   bCtx(),
+          groqKey:   tier === 'free' ? (S.settings.groqKey || null) : undefined,
+          deepAnalysis: txt.length > 120, // longer prompts get Sonnet on paid
+        }),
+      });
+      if (res?.ok) {
+        const d = await res.json();
+        rep = d.reply;
+        // Update tier badge if worker returned different tier
+        if (d.tier && d.tier !== tier) localStorage.setItem('aa_tier', d.tier);
+      } else if (res?.status === 402) {
+        const d = await res.json();
+        rep = `⚠️ ${d.message || 'upgrade required'} [upgrade ↗](https://whop.com/accountantability)`;
+      } else {
+        throw new Error('worker error');
+      }
+
+    // ── Path 2: Direct Anthropic (legacy BYO key, no worker) ─────────────────
+    } else if (S.settings.apiKey) {
+      const r = await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json','x-api-key':S.settings.apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-haiku-4-5-20251001',max_tokens:500,system:`You are Buddy — a financial AI. Voice: data-first, direct, dry wit. Bold key numbers. Max 200 words.\n\nDATA:\n${bCtx()}`,messages:bMsgs.slice(-10)})});
+      const d = await r.json();
+      if (d.error) throw new Error(d.error.message);
+      rep = d.content[0].text;
+
+    // ── Path 3: No config ─────────────────────────────────────────────────────
+    } else {
+      rep = `no AI configured.\n\n**free tier:** add a Groq key in Settings, or sign in.\n**paid sub:** sign in and Buddy works out of the box — no key needed.`;
+    }
+
+    bMsgs.push({role:'assistant',content:rep});
     const le=document.getElementById(lid);if(le)le.innerHTML=fB(rep);
-  }catch(e){const le=document.getElementById(lid);if(le)le.innerHTML='❌ '+e.message;}
+  } catch(e) {
+    const le=document.getElementById(lid);if(le)le.innerHTML='❌ '+(e.message||'unknown error');
+  }
   document.getElementById('bmsgs').scrollTop=9999;
 }
 function fB(t){return t.replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>').replace(/\n/g,'<br>');}
@@ -657,7 +881,13 @@ document.getElementById('msel').addEventListener('change',function(){S.currentMo
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 document.getElementById('msel').value=S.currentMonth;
 // Wait for Chart.js CDN to load before rendering
-function init(){document.getElementById('msel').value=S.currentMonth;showV('dashboard');}
+function init(){
+  document.getElementById('msel').value=S.currentMonth;
+  showAuthBadge();
+  showV('dashboard');
+  // Non-blocking cloud sync on load
+  if(API.isAuthed() && WORKER_URL) API.syncDown().then(()=>showV(CV));
+}
 
 function toggleDrawer(){
   const overlay=document.getElementById('drawer-overlay');
