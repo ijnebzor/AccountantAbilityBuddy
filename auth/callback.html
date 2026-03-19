@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Signing in…</title>
+<style>
+body{background:#08080e;color:#d8d8ee;font-family:'JetBrains Mono',monospace;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;font-size:13px;}
+.msg{color:#52527a;letter-spacing:.08em;}
+.msg em{color:#00f5d4;font-style:normal;}
+</style>
+</head>
+<body>
+<div class="msg"><em>accountantability</em> · signing in…</div>
+<script>
+// Whop OAuth redirects here with ?code=... after user authorises.
+// We extract the code, postMessage it to the opener, then close.
+(function() {
+  const params = new URLSearchParams(window.location.search);
+  const code   = params.get('code');
+  const error  = params.get('error');
+
+  if (error || !code) {
+    if (window.opener) {
+      window.opener.postMessage({ type: 'whop_error', error: error || 'no_code' }, window.location.origin);
+    }
+    window.close();
+    return;
+  }
+
+  if (window.opener) {
+    // Pass the auth code back to the main window
+    // The main window exchanges it for a token via POST /auth/whop
+    window.opener.postMessage({ type: 'whop_token', token: code }, window.location.origin);
+  }
+
+  window.close();
+})();
+</script>
+</body>
+</html>
