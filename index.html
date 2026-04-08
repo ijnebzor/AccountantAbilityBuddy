@@ -241,6 +241,12 @@ textarea{resize:none}
     </div>
   </div>
 </div>
+<div class="sov" id="bov" onclick="closeBSheet()"></div>
+<div class="sht" id="bsht">
+  <div class="shh"></div>
+  <div class="shd"><div class="stt">Edit Budget Limits</div></div>
+  <div class="sbd" id="bsbd"></div>
+</div>
 <div class="toast" id="toast"></div>
 <script>
 const SK='buddy_v3';
@@ -291,6 +297,9 @@ let S=loadS(),CV='dashboard',txnT='expense',bOpen=false,bScope='month';
 let bMsgs=[{role:'assistant',content:"hey. I'm Buddy — your personal financial AI. data-driven, occasionally blunt, zero patience for vague answers.\n\nI have full visibility: transactions, budgets, goals, tax situation, recurring charges. I'll tell you what the numbers actually mean. tap the scope filter to focus on ijneb, freelance, podcast, or all time.\n\nsleep is optional. financial clarity is not."}];
 let aC=[];
 let iRows=[],iHdrs=[],iMap={date:0,amount:1,desc:2};
+function getLimit(name){return S.budgetLimits?.[name]??CATS.find(c=>c.name===name)?.limit??0;}
+function setLimit(name,v){if(!S.budgetLimits)S.budgetLimits={};S.budgetLimits[name]=v;saveS();}
+function resetLimits(){delete S.budgetLimits;saveS();showV('budgets');toast('Limits reset to defaults');}
 const fmt=n=>new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD',minimumFractionDigits:0,maximumFractionDigits:0}).format(n);
 const fmtD=n=>new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD'}).format(n);
 const clamp=(v,a,b)=>Math.min(Math.max(v,a),b);
@@ -413,8 +422,31 @@ function saveTx(){
 function rBudgets(el){
   const txns=getMT();
   const tot=cAdj(sumE(txns));
-  const rows=CATS.map(c=>{const sp=cAdj(Math.abs(txns.filter(t=>t.category===c.name).reduce((a,t)=>a+t.amount,0)));const p=c.limit>0?clamp((sp/c.limit)*100,0,100):0;const ov=sp>c.limit,wn=!ov&&p>=75;return{...c,sp,p,ov,wn,bc:ov?'var(--red)':wn?'var(--yellow)':c.color};});
-  el.innerHTML=`<div class="fi">${S.settings.cm?'<div class="warn">🛡 Conservative mode — projected spend +10%</div>':''}<div class="kg3"><div class="kpi"><div class="lbl">Spend</div><div class="val" style="font-size:17px;color:var(--orange)">${fmt(tot)}</div></div><div class="kpi"><div class="lbl">Over</div><div class="val" style="font-size:17px;color:${rows.filter(r=>r.ov).length>0?'var(--red)':'var(--green)'}">${rows.filter(r=>r.ov).length}</div></div><div class="kpi"><div class="lbl">On track</div><div class="val" style="font-size:17px;color:var(--green)">${rows.filter(r=>!r.ov&&r.sp>0).length}</div></div></div>${rows.map(r=>`<div style="padding:11px 13px;background:var(--card);border-radius:9px;margin-bottom:7px;border:1px solid ${r.ov?'#ff2d5535':r.wn?'#ffd60a35':r.color+'20'}"><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px"><div style="font-size:13px">${r.icon} ${r.name}</div><div style="font-size:11px;font-family:monospace;color:${r.ov?'var(--red)':r.wn?'var(--yellow)':'var(--green)'}">${fmt(r.sp)} / ${fmt(r.limit)}</div></div><div class="pb"><div class="pbi" style="width:${r.p}%;background:${r.bc};box-shadow:0 0 5px ${r.bc}55"></div></div><div style="font-size:10px;color:var(--sub);margin-top:3px">${r.ov?`<span style="color:var(--red)">▲ Over by ${fmt(r.sp-r.limit)}</span>`:r.sp===0?'Not used':r.wn?`<span style="color:var(--yellow)">⚠ ${fmt(r.limit-r.sp)} left</span>`:`${fmt(r.limit-r.sp)} remaining`}</div></div>`).join('')}<div style="height:62px"></div></div>`;
+  const rows=CATS.map(c=>{const lim=getLimit(c.name);const sp=cAdj(Math.abs(txns.filter(t=>t.category===c.name).reduce((a,t)=>a+t.amount,0)));const p=lim>0?clamp((sp/lim)*100,0,100):0;const ov=sp>lim,wn=!ov&&p>=75;return{...c,limit:lim,sp,p,ov,wn,bc:ov?'var(--red)':wn?'var(--yellow)':c.color};});
+  const hasCustom=S.budgetLimits&&Object.keys(S.budgetLimits).length>0;
+  el.innerHTML=`<div class="fi">${S.settings.cm?'<div class="warn">🛡 Conservative mode — projected spend +10%</div>':''}<div class="kg3"><div class="kpi"><div class="lbl">Spend</div><div class="val" style="font-size:17px;color:var(--orange)">${fmt(tot)}</div></div><div class="kpi"><div class="lbl">Over</div><div class="val" style="font-size:17px;color:${rows.filter(r=>r.ov).length>0?'var(--red)':'var(--green)'}">${rows.filter(r=>r.ov).length}</div></div><div class="kpi"><div class="lbl">On track</div><div class="val" style="font-size:17px;color:var(--green)">${rows.filter(r=>!r.ov&&r.sp>0).length}</div></div></div>${rows.map((r,i)=>`<div style="padding:11px 13px;background:var(--card);border-radius:9px;margin-bottom:7px;border:1px solid ${r.ov?'#ff2d5535':r.wn?'#ffd60a35':r.color+'20'}"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px"><div style="font-size:13px">${r.icon} ${r.name}</div><div style="display:flex;align-items:center;gap:6px"><div style="font-size:11px;font-family:monospace;color:${r.ov?'var(--red)':r.wn?'var(--yellow)':'var(--green)'}">${fmt(r.sp)} / <span id="blim${i}" onclick="editBL(${i},'${r.name}',${r.limit})" style="cursor:pointer;border-bottom:1px dashed var(--sub);padding-bottom:1px" title="Tap to edit">${fmt(r.limit)}</span></div></div></div><div class="pb"><div class="pbi" style="width:${r.p}%;background:${r.bc};box-shadow:0 0 5px ${r.bc}55"></div></div><div style="font-size:10px;color:var(--sub);margin-top:3px">${r.ov?`<span style="color:var(--red)">▲ Over by ${fmt(r.sp-r.limit)}</span>`:r.sp===0?'Not used':r.wn?`<span style="color:var(--yellow)">⚠ ${fmt(r.limit-r.sp)} left</span>`:`${fmt(r.limit-r.sp)} remaining`}</div></div>`).join('')}<div style="display:flex;gap:7px;margin-top:4px">${hasCustom?'<button class="btn btn-g" onclick="resetLimits()" style="flex:1;font-size:10px">↺ Reset to defaults</button>':''}<button class="btn btn-o" onclick="editAllBL()" style="flex:1;font-size:10px">✎ Edit all limits</button></div><div style="height:62px"></div></div>`;
+}
+function editBL(i,name,cur){
+  const el=document.getElementById('blim'+i);if(!el)return;
+  el.outerHTML=`<span id="blim${i}"><input type="number" id="bli${i}" value="${cur}" min="0" step="50" style="width:70px;padding:3px 6px;font-size:11px;text-align:right;font-family:monospace" onkeydown="if(event.key==='Enter')saveBL(${i},'${name}');if(event.key==='Escape')showV('budgets')"/></span>`;
+  const inp=document.getElementById('bli'+i);inp.focus();inp.select();
+  inp.addEventListener('blur',()=>saveBL(i,name));
+}
+function saveBL(i,name){
+  const inp=document.getElementById('bli'+i);if(!inp)return;
+  const v=parseFloat(inp.value);if(isNaN(v)||v<0)return showV('budgets');
+  setLimit(name,v);showV('budgets');toast(`${name} → ${fmt(v)}`);
+}
+function editAllBL(){
+  const rows=CATS.map(c=>`<div class="fr"><label class="fl">${c.icon} ${c.name}</label><input type="number" class="bal-inp" data-cat="${c.name}" value="${getLimit(c.name)}" min="0" step="50" style="font-family:monospace"/></div>`).join('');
+  document.getElementById('bsbd').innerHTML=`${rows}<div class="brow" style="margin-top:11px"><button class="btn btn-g" onclick="closeBSheet()">Cancel</button><button class="btn btn-p" onclick="saveAllBL()">Save</button></div>`;
+  document.getElementById('bov').classList.add('open');
+  document.getElementById('bsht').classList.add('open');
+}
+function closeBSheet(){document.getElementById('bov').classList.remove('open');document.getElementById('bsht').classList.remove('open');}
+function saveAllBL(){
+  document.querySelectorAll('.bal-inp').forEach(inp=>{const v=parseFloat(inp.value);if(!isNaN(v)&&v>=0)setLimit(inp.dataset.cat,v);});
+  closeBSheet();showV('budgets');toast('Budget limits updated ✓');
 }
 function rGoals(el){
   const tot=S.goals.reduce((a,g)=>a+g.saved,0),tgt=S.goals.reduce((a,g)=>a+g.target,0);
